@@ -87,11 +87,19 @@ defmodule Mix.Tasks.Compile.Boundary do
 
   @recursive true
 
+  @context_key {__MODULE__, :context}
+  @file_key {__MODULE__, :file}
+
   @impl Mix.Task.Compiler
   def run(argv) do
     validate_compiler_order!()
 
     {opts, _rest, _errors} = OptionParser.parse(argv, strict: [force: :boolean, warnings_as_errors: :boolean])
+
+    # The tracer runs in the compiler workers, once per traced event. The table names and the current folder are
+    # resolved here, once per compilation, because fetching each requires a call to a single process
+    # (`Mix.ProjectStack` and the file server), which would serialize the workers.
+    :persistent_term.put(@context_key, %{tables: CompilerState.tables(), cwd: File.cwd!()})
 
     CompilerState.start_link(Keyword.take(opts, [:force]))
     Mix.Task.Compiler.after_compiler(:elixir, &after_elixir_compiler/1)
@@ -126,7 +134,7 @@ defmodule Mix.Tasks.Compile.Boundary do
       when local in ~w/local_function local_macro/a,
       # We need to initialize module although we're not going to record the call, to correctly remove previously
       # recorded entries when the module is recompiled.
-      do: initialize_module(env.module)
+      do: initialize_module(context(), env.module)
 
   def trace({:struct_expansion, meta, to_module, _keys}, env),
     do: record(to_module, meta, env, :compile, :struct_expansion)
@@ -150,18 +158,20 @@ defmodule Mix.Tasks.Compile.Boundary do
   defp record(to_module, meta, env, mode, type) do
     # We need to initialize module even if we're not going to record the call, to correctly remove previously
     # recorded entries when the module is recompiled.
-    initialize_module(env.module)
+    context = context()
+    initialize_module(context, env.module)
 
     unless env.module in [nil, to_module] or system_module?(to_module) or
              not String.starts_with?(Atom.to_string(to_module), "Elixir.") do
       CompilerState.record_references(
+        context.tables,
         env.module,
         %{
           from_function: env.function,
           to: to_module,
           mode: mode,
           type: type,
-          file: Path.relative_to_cwd(env.file),
+          file: relative_path(env.file, context.cwd),
           line: Keyword.get(meta, :line, env.line)
         }
       )
@@ -170,8 +180,24 @@ defmodule Mix.Tasks.Compile.Boundary do
     :ok
   end
 
-  defp initialize_module(module),
-    do: unless(is_nil(module), do: CompilerState.initialize_module(module))
+  defp initialize_module(context, module),
+    do: unless(is_nil(module), do: CompilerState.initialize_module(context.tables, module))
+
+  defp context, do: :persistent_term.get(@context_key)
+
+  defp relative_path(file, cwd) do
+    # A compiler worker traces many consecutive events from the same file, so we're remembering the last result
+    # to avoid splitting and comparing the paths on every event.
+    case Process.get(@file_key) do
+      {^file, ^cwd, relative_path} ->
+        relative_path
+
+      _ ->
+        relative_path = Path.relative_to(file, cwd)
+        Process.put(@file_key, {file, cwd, relative_path})
+        relative_path
+    end
+  end
 
   # Building the list of "system modules", which we'll exclude from the traced data, to reduce the collected data and
   # processing time.
