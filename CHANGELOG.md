@@ -1,3 +1,8 @@
+# 0.12.1
+
+- Improved compilation time
+- Emits error on incorrect compiler order
+
 # 0.12.0
 
 - Support `:all` shorthand in mass export entries
