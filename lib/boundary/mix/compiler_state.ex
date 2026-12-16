@@ -20,17 +20,28 @@ defmodule Boundary.Mix.CompilerState do
     # The GenServer name (and ets tables) must contain app name, to properly work in umbrellas.
     do: :"#{__MODULE__}.#{app_name()}"
 
-  @spec record_references(module, map) :: :ok
-  def record_references(from, entry) do
-    :ets.insert(references_table(), {from, entry})
+  @type tables :: %{seen: atom, references: atom, modules: atom}
+
+  @doc """
+  Returns the names of the tables of the current app.
+
+  Every lookup of these names calls the `Mix.ProjectStack` process, so a caller which needs them often (such as the
+  compiler tracer) should fetch them once, and pass them to `record_references/3` and `initialize_module/2`.
+  """
+  @spec tables :: tables
+  def tables, do: %{seen: seen_table(), references: references_table(), modules: modules_table()}
+
+  @spec record_references(tables, module, map) :: :ok
+  def record_references(tables, from, entry) do
+    :ets.insert(tables.references, {from, entry})
     :ok
   end
 
-  @spec initialize_module(module) :: :ok
-  def initialize_module(module) do
-    if :ets.insert_new(seen_table(), {module}) do
-      :ets.delete(references_table(), module)
-      :ets.delete(modules_table(), module)
+  @spec initialize_module(tables, module) :: :ok
+  def initialize_module(tables, module) do
+    if :ets.insert_new(tables.seen, {module}) do
+      :ets.delete(tables.references, module)
+      :ets.delete(tables.modules, module)
     end
 
     :ok
@@ -40,13 +51,15 @@ defmodule Boundary.Mix.CompilerState do
   def flush(app_modules) do
     app_modules = MapSet.new(app_modules)
 
+    %{seen: seen_table, references: references_table, modules: modules_table} = tables()
+
     # Remove entries for modules that are no longer part of the app (e.g. their source was deleted).
     deleted_any? =
-      Enum.reduce(ets_keys(references_table()), false, fn module, acc ->
+      Enum.reduce(ets_keys(references_table), false, fn module, acc ->
         if MapSet.member?(app_modules, module) do
           acc
         else
-          Enum.each([references_table(), modules_table()], &:ets.delete(&1, module))
+          Enum.each([references_table, modules_table], &:ets.delete(&1, module))
           true
         end
       end)
@@ -54,21 +67,21 @@ defmodule Boundary.Mix.CompilerState do
     # Only modules that were (re)compiled this run hold uncompressed entries; everything else was loaded
     # from the manifest already compressed. Compressing those again would just reproduce identical data.
     recompiled_modules =
-      seen_table()
+      seen_table
       |> ets_keys()
       |> Enum.filter(&MapSet.member?(app_modules, &1))
 
     recompiled_modules
-    |> Enum.map(&Task.async(fn -> compress_entries(&1) end))
+    |> Enum.map(&Task.async(fn -> compress_entries(references_table, &1) end))
     |> Enum.each(&Task.await(&1, :infinity))
 
-    :ets.delete_all_objects(seen_table())
+    :ets.delete_all_objects(seen_table)
 
     # If nothing was recompiled or removed, the in-memory tables are identical to the manifests on disk,
     # so there's no point rewriting them.
     if deleted_any? or recompiled_modules != [] do
-      :ets.tab2file(references_table(), to_charlist(Boundary.Mix.manifest_path("boundary_references")))
-      :ets.tab2file(modules_table(), to_charlist(Boundary.Mix.manifest_path("boundary_modules")))
+      :ets.tab2file(references_table, to_charlist(Boundary.Mix.manifest_path("boundary_references")))
+      :ets.tab2file(modules_table, to_charlist(Boundary.Mix.manifest_path("boundary_modules")))
     else
       :ok
     end
@@ -77,8 +90,11 @@ defmodule Boundary.Mix.CompilerState do
   @doc "Returns a lazy stream where each element is of type `t:Boundary.ref()`"
   @spec references :: Enumerable.t()
   def references do
-    :ets.tab2list(references_table())
-    |> Enum.map(fn {from_module, info} -> Map.put(info, :from, from_module) end)
+    for {from_module, stored} <- :ets.tab2list(references_table()),
+        # A list holds all the entries of a module (see `compress_entries/2`). A map is a single entry, found in
+        # manifests written by the versions which stored one row per entry.
+        info <- List.wrap(stored),
+        do: Map.put(info, :from, from_module)
   end
 
   @doc """
@@ -166,12 +182,16 @@ defmodule Boundary.Mix.CompilerState do
     )
   end
 
-  defp compress_entries(module) do
-    :ets.take(references_table(), module)
-    |> Enum.map(fn {^module, entry} -> entry end)
-    |> drop_leading_aliases()
-    |> dedup_entries()
-    |> Enum.each(&:ets.insert(references_table(), {module, &1}))
+  defp compress_entries(references_table, module) do
+    entries =
+      :ets.take(references_table, module)
+      |> Enum.map(fn {^module, entry} -> entry end)
+      |> drop_leading_aliases()
+      |> dedup_entries()
+
+    # All the entries of the module are stored in a single row, because the manifest is loaded and read on every
+    # compilation, and a row per entry makes that slower, and the file larger.
+    unless entries == [], do: :ets.insert(references_table, {module, entries})
   end
 
   defp drop_leading_aliases([entry, next_entry | rest]) do
