@@ -4,7 +4,7 @@ defmodule Mix.Tasks.Boundary.VisualizeTest do
 
   test "produces the expected files output" do
     Mix.shell(Mix.Shell.Process)
-    Logger.disable(self())
+    Logger.put_process_level(self(), :none)
 
     TestProject.in_project(fn project ->
       File.write!(

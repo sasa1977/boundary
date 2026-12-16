@@ -4,7 +4,7 @@ defmodule Mix.Tasks.Compile.BoundaryTest do
 
   setup_all do
     Mix.shell(Mix.Shell.Process)
-    Logger.disable(self())
+    Logger.put_process_level(self(), :none)
 
     compile_result =
       in_lib_with_boundaries(fn lib_with_boundaries ->
@@ -1494,7 +1494,7 @@ defmodule Mix.Tasks.Compile.BoundaryTest do
   describe "recompilation tests" do
     setup do
       Mix.shell(Mix.Shell.Process)
-      Logger.disable(self())
+      Logger.put_process_level(self(), :none)
       :ok
     end
 
@@ -1504,7 +1504,8 @@ defmodule Mix.Tasks.Compile.BoundaryTest do
       module3 = unique_module_name()
       module4 = unique_module_name()
 
-      TestProject.in_project(fn project ->
+      # Mix can skip updating the .app file when both compilations happen in the same second.
+      TestProject.in_project([mix_opts: [project_opts: [reliable_dir_mtime: false]]], fn project ->
         File.write!(Path.join([project.path, "lib", "mod1.ex"]), "defmodule #{module1} do end")
         File.write!(Path.join([project.path, "lib", "mod2.ex"]), "defmodule #{module2} do end")
         File.write!(Path.join([project.path, "lib", "mod3.ex"]), "defmodule #{module3} do end")

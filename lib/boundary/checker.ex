@@ -326,7 +326,10 @@ defmodule Boundary.Checker do
   end
 
   defp compile_time_reference?(%{mode: :compile}), do: true
-  defp compile_time_reference?(%{from: module, from_function: {name, arity}}), do: macro_exported?(module, name, arity)
+
+  defp compile_time_reference?(%{from: module, from_function: {name, arity}}),
+    do: Code.ensure_loaded?(module) and macro_exported?(module, name, arity)
+
   defp compile_time_reference?(_), do: false
 
   defp cross_app_ref?(view, reference) do

@@ -67,23 +67,23 @@ defmodule Boundary.Definition do
           normalize(definition.app, boundary, opts, definition.pos)
 
         {classify_to, opts} ->
-          target_definition = definition(classify_to, defs)
-
-          cond do
-            is_nil(target_definition) or Keyword.get(target_definition.opts, :classify_to) != nil ->
-              normalize(definition.app, boundary, opts, definition.pos)
-              |> add_errors([
-                {:unknown_boundary, name: classify_to, file: definition.pos.file, line: definition.pos.line}
-              ])
-
-            not definition.protocol? and not definition.mix_task? ->
-              normalize(definition.app, boundary, opts, definition.pos)
-              |> add_errors([{:cant_reclassify, name: boundary, file: definition.pos.file, line: definition.pos.line}])
-
-            true ->
-              nil
-          end
+          validate_classification(definition, boundary, opts, classify_to, definition(classify_to, defs))
       end
+    end
+  end
+
+  defp validate_classification(definition, boundary, opts, classify_to, target_definition) do
+    cond do
+      is_nil(target_definition) or Keyword.get(target_definition.opts, :classify_to) != nil ->
+        normalize(definition.app, boundary, opts, definition.pos)
+        |> add_errors([{:unknown_boundary, name: classify_to, file: definition.pos.file, line: definition.pos.line}])
+
+      not definition.protocol? and not definition.mix_task? ->
+        normalize(definition.app, boundary, opts, definition.pos)
+        |> add_errors([{:cant_reclassify, name: boundary, file: definition.pos.file, line: definition.pos.line}])
+
+      true ->
+        nil
     end
   end
 

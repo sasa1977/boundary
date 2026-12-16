@@ -12,28 +12,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: erlef/setup-elixir@v1
+      - uses: erlef/setup-beam@v1.24.1
         with:
-          otp-version: 26.0
-          elixir-version: 1.15.4
+          version-file: .tool-versions
+          version-type: strict
 
       - name: Restore cached deps
         uses: actions/cache@v4
         with:
           path: deps
-          key: deps-${{ env.CACHE_VERSION }}-${{ github.ref }}-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock')) }}
+          key: deps-${{ env.CACHE_VERSION }}-${{ hashFiles('.tool-versions') }}-${{ github.ref }}-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock')) }}
           restore-keys: |
-            deps-${{ env.CACHE_VERSION }}-${{ github.ref }}-
-            deps-${{ env.CACHE_VERSION }}-
+            deps-${{ env.CACHE_VERSION }}-${{ hashFiles('.tool-versions') }}-${{ github.ref }}-
+            deps-${{ env.CACHE_VERSION }}-${{ hashFiles('.tool-versions') }}-
 
       - name: Restore cached build
         uses: actions/cache@v4
         with:
           path: _build
-          key: build-${{ env.CACHE_VERSION }}-${{ github.ref }}-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock')) }}
+          key: build-${{ env.CACHE_VERSION }}-${{ hashFiles('.tool-versions') }}-${{ github.ref }}-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock')) }}
           restore-keys: |
-            build-${{ env.CACHE_VERSION }}-${{ github.ref }}-
-            build-${{ env.CACHE_VERSION }}-
+            build-${{ env.CACHE_VERSION }}-${{ hashFiles('.tool-versions') }}-${{ github.ref }}-
+            build-${{ env.CACHE_VERSION }}-${{ hashFiles('.tool-versions') }}-
 
       - run: mix deps.get
 
@@ -41,10 +41,10 @@ jobs:
         run: |
           MIX_ENV=test mix compile --warnings-as-errors
           MIX_ENV=dev mix compile --warnings-as-errors
-          MIX_ENV=prod mix compile --warnings-as-error
+          MIX_ENV=prod mix compile --warnings-as-errors
 
       - run: mix format --check-formatted
-      - run: mix test
+      - run: mix test --warnings-as-errors
       - run: mix docs
       - run: MIX_ENV=test mix credo list
       - run: mix dialyzer
