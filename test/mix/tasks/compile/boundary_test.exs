@@ -4,7 +4,7 @@ defmodule Mix.Tasks.Compile.BoundaryTest do
 
   setup_all do
     Mix.shell(Mix.Shell.Process)
-    Logger.disable(self())
+    Logger.put_process_level(self(), :none)
 
     compile_result =
       in_lib_with_boundaries(fn lib_with_boundaries ->
@@ -1494,7 +1494,7 @@ defmodule Mix.Tasks.Compile.BoundaryTest do
   describe "recompilation tests" do
     setup do
       Mix.shell(Mix.Shell.Process)
-      Logger.disable(self())
+      Logger.put_process_level(self(), :none)
       :ok
     end
 

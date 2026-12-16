@@ -39,7 +39,7 @@ defmodule Mix.Tasks.Boundary.ExDocGroupsTest do
 
   test "the mix task produces the correct output" do
     Mix.shell(Mix.Shell.Process)
-    Logger.disable(self())
+    Logger.put_process_level(self(), :none)
 
     TestProject.in_project(fn project ->
       File.write!(
@@ -53,7 +53,7 @@ defmodule Mix.Tasks.Boundary.ExDocGroupsTest do
 
   test "when evaled produces the correct data" do
     Mix.shell(Mix.Shell.Process)
-    Logger.disable(self())
+    Logger.put_process_level(self(), :none)
 
     TestProject.in_project(fn project ->
       File.write!(
@@ -76,7 +76,7 @@ defmodule Mix.Tasks.Boundary.ExDocGroupsTest do
 
   test "is formatted correctly" do
     Mix.shell(Mix.Shell.Process)
-    Logger.disable(self())
+    Logger.put_process_level(self(), :none)
 
     TestProject.in_project(fn project ->
       File.write!(
