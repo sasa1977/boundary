@@ -76,25 +76,21 @@ defmodule Boundary.Mix.View do
     main_app_boundaries = load_app_boundaries(view.main_app, main_app_modules, module_to_app)
 
     if MapSet.equal?(view.external_deps, all_external_deps(view.main_app, main_app_boundaries, module_to_app)) do
-      view =
-        Enum.reduce(
-          apps,
-          %{view | module_to_app: module_to_app},
-          fn app, view ->
-            app_modules = app_modules(app, view.main_app)
-
-            module_to_app = for module <- app_modules, into: view.module_to_app, do: {module, app}
-            app_boundaries = load_app_boundaries(app, app_modules, module_to_app)
-            classifier = Classifier.classify(view.classifier, app, app_modules, app_boundaries)
-            %{view | classifier: classifier, module_to_app: module_to_app}
-          end
-        )
+      view = Enum.reduce(apps, %{view | module_to_app: module_to_app}, &refresh_app/2)
 
       unclassified_modules = unclassified_modules(view)
       %{view | unclassified_modules: unclassified_modules}
     else
       nil
     end
+  end
+
+  defp refresh_app(app, view) do
+    app_modules = app_modules(app, view.main_app)
+    module_to_app = for module <- app_modules, into: view.module_to_app, do: {module, app}
+    app_boundaries = load_app_boundaries(app, app_modules, module_to_app)
+    classifier = Classifier.classify(view.classifier, app, app_modules, app_boundaries)
+    %{view | classifier: classifier, module_to_app: module_to_app}
   end
 
   defp drop_app(view, app) do
@@ -173,19 +169,20 @@ defmodule Boundary.Mix.View do
         boundaries =
           with [] <- load_app_boundaries(app, modules, module_to_app) do
             # app defines no boundaries -> we'll use implicit boundaries from all deps pointing to modules of this app
-            implicit_boundaries
-            |> Map.get(app, [])
-            |> Enum.map(fn
-              {dep, _user_boundary} ->
-                app
-                |> Boundary.Definition.normalize(dep, [])
-                |> Map.merge(%{name: dep, implicit?: true, top_level?: true, exports: [dep]})
-            end)
+            implicit_app_boundaries(app, Map.get(implicit_boundaries, app, []))
           end
 
         %{app: app, modules: modules, boundaries: boundaries}
       end
     )
+  end
+
+  defp implicit_app_boundaries(app, deps) do
+    Enum.map(deps, fn {dep, _user_boundary} ->
+      app
+      |> Boundary.Definition.normalize(dep, [])
+      |> Map.merge(%{name: dep, implicit?: true, top_level?: true, exports: [dep]})
+    end)
   end
 
   defp unclassified_modules(view) do
