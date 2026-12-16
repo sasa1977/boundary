@@ -617,7 +617,7 @@ defmodule Boundary do
           from_function: {function :: atom, arity :: non_neg_integer} | nil,
           type: :call | :struct_expansion | :alias_reference,
           mode: :compile | :runtime,
-          file: String.t(),
+          file: String.t() | {file :: String.t(), cwd :: String.t()},
           line: non_neg_integer
         }
 

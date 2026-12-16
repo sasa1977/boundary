@@ -1575,6 +1575,41 @@ defmodule Mix.Tasks.Compile.BoundaryTest do
       end)
     end
 
+    test "supports references manifests written by the previous versions" do
+      module1 = unique_module_name()
+      module2 = unique_module_name()
+
+      TestProject.in_project(fn project ->
+        File.write!(
+          Path.join([project.path, "lib", "mod1.ex"]),
+          """
+          defmodule #{module1} do
+            use Boundary
+            def fun(), do: #{module2}.fun()
+          end
+          """
+        )
+
+        File.write!(
+          Path.join([project.path, "lib", "mod2.ex"]),
+          """
+          defmodule #{module2} do
+            use Boundary
+            def fun(), do: :ok
+          end
+          """
+        )
+
+        assert [%{file: "lib/mod1.ex", position: 3} = warning] = TestProject.compile().warnings
+
+        # Stopping the server, to force the next compilation to load the manifest from the disk.
+        GenServer.stop(:"#{Boundary.Mix.CompilerState}.#{project.app}")
+        downgrade_references_manifest()
+
+        assert TestProject.compile().warnings == [warning]
+      end)
+    end
+
     test "correctly reports errors if referenced externals change" do
       module1 = unique_module_name()
 
@@ -1733,6 +1768,23 @@ defmodule Mix.Tasks.Compile.BoundaryTest do
         assert TestProject.compile(["--warnings-as-errors"]).errors == ["#{module1} is not included in any boundary"]
       end)
     end
+  end
+
+  # Previous versions stored one row per reference, with the file path relative to the project folder.
+  defp downgrade_references_manifest do
+    path = to_charlist(Boundary.Mix.manifest_path("boundary_references"))
+    {:ok, table} = :ets.file2tab(path)
+
+    old_rows =
+      for {from, entries} <- :ets.tab2list(table),
+          %{file: {file, cwd}} = entry <- entries,
+          do: {from, %{entry | file: Path.relative_to(file, cwd)}}
+
+    assert old_rows != []
+    :ets.delete_all_objects(table)
+    :ets.insert(table, old_rows)
+    :ok = :ets.tab2file(table, path)
+    :ets.delete(table)
   end
 
   defp in_lib_with_boundaries(fun) do

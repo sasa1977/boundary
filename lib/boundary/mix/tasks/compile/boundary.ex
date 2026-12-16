@@ -88,7 +88,6 @@ defmodule Mix.Tasks.Compile.Boundary do
   @recursive true
 
   @context_key {__MODULE__, :context}
-  @file_key {__MODULE__, :file}
 
   @impl Mix.Task.Compiler
   def run(argv) do
@@ -171,7 +170,8 @@ defmodule Mix.Tasks.Compile.Boundary do
           to: to_module,
           mode: mode,
           type: type,
-          file: relative_path(env.file, context.cwd),
+          # The relative path is only needed in the reported errors, so it's computed there (see `reference_file/1`).
+          file: {env.file, context.cwd},
           line: Keyword.get(meta, :line, env.line)
         }
       )
@@ -184,20 +184,6 @@ defmodule Mix.Tasks.Compile.Boundary do
     do: unless(is_nil(module), do: CompilerState.initialize_module(context.tables, module))
 
   defp context, do: :persistent_term.get(@context_key)
-
-  defp relative_path(file, cwd) do
-    # A compiler worker traces many consecutive events from the same file, so we're remembering the last result
-    # to avoid splitting and comparing the paths on every event.
-    case Process.get(@file_key) do
-      {^file, ^cwd, relative_path} ->
-        relative_path
-
-      _ ->
-        relative_path = Path.relative_to(file, cwd)
-        Process.put(@file_key, {file, cwd, relative_path})
-        relative_path
-    end
-  end
 
   # Building the list of "system modules", which we'll exclude from the traced data, to reduce the collected data and
   # processing time.
@@ -360,7 +346,7 @@ defmodule Mix.Tasks.Compile.Boundary do
     docs_link = "See https://hexdocs.pm/boundary/Mix.Tasks.Compile.Boundary.html for details."
     message = "forbidden reference to #{inspect(error.reference.to)}\n  #{reason}\n  #{docs_link}"
 
-    diagnostic(message, file: Path.relative_to_cwd(error.reference.file), position: error.reference.line)
+    diagnostic(message, file: reference_file(error.reference), position: error.reference.line)
   end
 
   defp to_diagnostic_error({:unknown_option, %{name: :ignore?, value: value} = data}) do
@@ -427,6 +413,10 @@ defmodule Mix.Tasks.Compile.Boundary do
       position: boundary.line
     )
   end
+
+  defp reference_file(%{file: {file, cwd}}), do: Path.relative_to(file, cwd)
+  # Manifests written by the previous versions contain the path which is already relative.
+  defp reference_file(%{file: file}), do: file
 
   defp module_source(module) do
     module.module_info(:compile)
